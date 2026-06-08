@@ -23,6 +23,15 @@ export class SseError extends Error {
     }
 }
 
+function resolveEndpointUrl(endpoint: string, sseUrl: URL): URL {
+    if (endpoint.startsWith('/') && !endpoint.startsWith('//')) {
+        const basePath = sseUrl.pathname.replace(/\/[^/]*$/, '');
+        return new URL(`${basePath}${endpoint}`, sseUrl.origin);
+    }
+
+    return new URL(endpoint, sseUrl);
+}
+
 /**
  * Configuration options for the {@linkcode SSEClientTransport}.
  */
@@ -188,7 +197,7 @@ export class SSEClientTransport implements Transport {
                 const messageEvent = event as MessageEvent;
 
                 try {
-                    this._endpoint = new URL(messageEvent.data, this._url);
+                    this._endpoint = resolveEndpointUrl(messageEvent.data, this._url);
                     if (this._endpoint.origin !== this._url.origin) {
                         throw new Error(`Endpoint origin does not match connection origin: ${this._endpoint.origin}`);
                     }

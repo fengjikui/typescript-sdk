@@ -211,6 +211,61 @@ describe('SSEClientTransport', () => {
             expect(JSON.parse((lastServerRequest as IncomingMessage & { body: string }).body)).toEqual(testMessage);
         });
 
+        it('preserves SSE subpath when endpoint event uses an absolute path', async () => {
+            await resourceServer.close();
+
+            const receivedRequests: IncomingMessage[] = [];
+            resourceServer = createServer((req, res) => {
+                receivedRequests.push(req);
+
+                if (req.method === 'GET' && req.url === '/gateway/sse') {
+                    res.writeHead(200, {
+                        'Content-Type': 'text/event-stream',
+                        'Cache-Control': 'no-cache, no-transform',
+                        Connection: 'keep-alive'
+                    });
+                    res.write('event: endpoint\n');
+                    res.write('data: /messages\n\n');
+                    return;
+                }
+
+                if (req.method === 'POST') {
+                    let body = '';
+                    req.on('data', chunk => {
+                        body += chunk;
+                    });
+                    req.on('end', () => {
+                        (req as IncomingMessage & { body: string }).body = body;
+                        res.writeHead(202);
+                        res.end();
+                    });
+                    return;
+                }
+
+                res.writeHead(404);
+                res.end();
+            });
+
+            const baseUrl = await listenOnRandomPort(resourceServer);
+            const sseUrl = new URL('/gateway/sse', baseUrl);
+            transport = new SSEClientTransport(sseUrl);
+            await transport.start();
+
+            const testMessage: JSONRPCMessage = {
+                jsonrpc: '2.0',
+                id: 'test-1',
+                method: 'test',
+                params: {}
+            };
+
+            await transport.send(testMessage);
+            await new Promise(resolve => setTimeout(resolve, 50));
+
+            const postRequest = receivedRequests.find(req => req.method === 'POST');
+            expect(postRequest?.url).toBe('/gateway/messages');
+            expect(JSON.parse((postRequest as IncomingMessage & { body: string }).body)).toEqual(testMessage);
+        });
+
         it('handles POST request failures', async () => {
             // Create a server that returns 500 for POST
             await resourceServer.close();
